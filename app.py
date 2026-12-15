@@ -1,3 +1,4 @@
+import os
 from flask import Flask, render_template, request, redirect, url_for
 from db import get_connection, get_event_count, get_alert_count, update_alert_status, ALERT_STATUSES, init_db, get_triage_by_alert
 from mitre import get_technique
@@ -125,4 +126,4 @@ def run_triage(alert_id):
         return redirect(url_for("dashboard", triage_error=str(e)))
     return redirect(url_for("dashboard"))
 if __name__ == "__main__":
-    app.run(debug=True, port=5000, host="0.0.0.0")
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1", port=5000, host="127.0.0.1")
