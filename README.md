@@ -42,7 +42,7 @@ Note: hosted on Render's free tier, which sleeps after 15 minutes of inactivity 
 - Duplicate lines are detected and skipped
 
 **Storage**
-- SQLite `events` and `alerts` tables, `alert_traige` tables 
+- SQLite `events` and `alerts` tables, `alert_triage` tables 
 - `UNIQUE` constraint on `events` as a second layer of duplicate protection beyond the parser
 
 **Detection engine**
@@ -131,14 +131,14 @@ OWASP references below use the 2021 Top 10 numbering.
 | **Suspicious IP** | Every login checked against a known-bad IP list (`config.yml`) | Any match | HIGH | [T1110 – Brute Force](https://attack.mitre.org/techniques/T1110/) |
 | **Severity Escalation** | If a user accumulates ≥2 HIGH alerts within a 30-minute window, all alerts in that cluster are bumped | 2+ HIGH alerts / 30 minutes | → CRITICAL | — |
 
-**Why impossible travel isn't a naive rule:** rather than just flagging "different country within N minutes," the engine calculates the actual great-circle distance between the two login locations and derives the speed required to make that trip. Only when that speed exceeds what a commercial aircraft can achieve does it fire — a more defensible rule than a flat geography/time check.
+**Why impossible travel isn't a naive rule:** rather than just flagging "different country within N minutes," the engine calculates the actual great-circle distance between the two login locations and derives the speed required to make that trip. Only when that speed exceeds what a commercial aircraft can achieve does it fire. This is a more defensible rule than a flat geography/time check.
 
 **Why brute force splits failures into bursts:** an attacker IP can come back hours later. Splitting each IP's failures into separate bursts means a second attack gets its own alert instead of being hidden behind the first one.
 
 
 ## API Endpoints
 
-This is a server-rendered dashboard, not a JSON API, so the surface is small — everything an analyst does goes through these two routes:
+This is a server-rendered dashboard, not a JSON API, so the surface is small. Everything an analyst does goes through these four routes:
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -169,12 +169,12 @@ This is a server-rendered dashboard, not a JSON API, so the surface is small —
 
 ## Known Limitations
 
-Being upfront about a couple of gaps rather than hoping nobody notices:
-
-- **Password spraying isn't implemented.** The config and detection engine only cover single-username brute force, not the "many usernames, one IP" pattern that maps to T1110.003.
-- **Filters aren't fully applied to the events timeline.** Free-text search (`q`) filters both the alerts table and the events timeline; the severity/rule/status/date filter currently only narrow the alerts table.
-- **No dashboard authentication.** The dashboard itself has no login — fine for a personal demo, not something to expose beyond that as-is. The simulation rate limit is the only protection on the public routes.
-- **The simulation cooldown lives in memory.** It holds per server process, which is enough for the demo's single Gunicorn worker but wouldn't be shared across multiple workers.
+- **Password spraying isn't detected as its own pattern** — brute force counts failures per IP, so a fast spray from one IP does fire it, but it's labeled as brute force against a single user. A slow spray that stays under 5 failures per 10 minutes isn't caught, and neither is the "many usernames, one IP" pattern that maps to T1110.003.
+- **Escalation only counts HIGH alerts** — a CRITICAL alert on the same user, like impossible travel, doesn't count toward escalating their other alerts.
+- **Suspicious IP always maps to T1110** — every match is labeled Brute Force, even a successful login from a known-bad IP, where T1078 (Valid Accounts) fits better.
+- **Filters aren't fully applied to the events timeline** — free-text search (`q`) filters both the alerts table and the events timeline; the severity/rule/status/date filters currently only narrow the alerts table.
+- **No dashboard authentication** — the dashboard has no login, which is fine for a personal demo but not something to expose beyond that as-is. The simulation rate limit is the only protection on the public routes.
+- **The simulation cooldown lives in memory** — it holds per server process, which is enough for the demo's single Gunicorn worker but wouldn't be shared across multiple workers.
 
 ## Running Locally
 
@@ -205,7 +205,7 @@ python3 ingest.py               # parses + loads into data/soc.db
 python3 detect.py               # runs detection rules, fires Discord alerts
 ```
 
-The app is self-seeding — if you delete `data/soc.db`, it runs the generator → parser → detector pipeline automatically on startup, so there's always sample data to look at.
+The app is self-seeding. If you delete `data/soc.db`, it runs the generator → parser → detector pipeline automatically on startup, so there's always sample data to look at.
 
 ### Discord webhook setup
 
@@ -219,7 +219,7 @@ The app is self-seeding — if you delete `data/soc.db`, it runs the generator �
 
 ### AI triage setup (optional)
 
-Add an Anthropic API key to `.env` so the **AI Triage** button can generate new notes::
+Add an Anthropic API key to `.env` so the **AI Triage** button can generate new notes:
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
@@ -231,18 +231,20 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 There's no automated test suite yet (see Future Improvements). The pipeline was verified manually:
 
-- **Notification isolation:** with a stale Discord webhook, `detect.py` logged the 404 from Discord and still saved every alert.
-- **Idempotency:** re-running `detect.py` on the same data created no duplicate alerts.
-- **Repeat simulations:** clicking Simulate Attack twice, minutes apart, produced a full set of alerts both times, and the total event count stayed steady instead of growing, confirming the previous simulation is cleared.
-- **Discord delivery:** the number of `Discord: sent` lines printed by each simulation matched the alerts created and the messages in the channel.
-- **Status filter and triage button:** resolving an alert in the Open view removes it from that view; saved notes open and close without an API call.
+- **Notification isolation** — with a stale Discord webhook, `detect.py` logged the 404 from Discord and still saved every alert.
+- **Idempotency** — re-running `detect.py` on the same data created no duplicate alerts.
+- **Repeat simulations** — clicking Simulate Attack twice, minutes apart, produced a full set of alerts both times, and the total event count stayed steady instead of growing, confirming the previous simulation is cleared.
+- **Discord delivery** — the number of `Discord: sent` lines printed by each simulation matched the alerts created and the messages in the channel.
+- **Status filter and triage button** — resolving an alert in the Open view removes it from that view; saved notes open and close without an API call.
 
 ## Future Improvements
 
-- Measure AI triage accuracy against the attacks `generate_logs.py` injects, which are known ground truth.
-- Password spraying detection (`T1110.003`) — many failed logins across many usernames from one IP, distinct from the single-username brute-force rule already implemented.
-- Automated tests for the detection engine (particularly the sliding-window and haversine logic) so threshold changes in `config.yml` can be validated against known fixtures, instead of relying on the manual testing above.
-- Apply the severity/rule/status/date filters to the events timeline as well as the alerts table.
-- Pagination for the events timeline instead of a fixed 50-row limit.
-- Authentication on the dashboard itself before deploying anywhere beyond a personal demo.
-- A `known_bad_ips` feed that can be refreshed from a real threat-intel source instead of a static list.
+- **Password spraying detection** — count distinct usernames per IP over a longer window (`T1110.003`), separate from the per-IP brute force rule, and escalate if one of those accounts gets a successful login.
+- **Risk-based escalation** — give each severity a point value, sum them per user over a time window, and escalate when the total crosses a threshold, so CRITICAL alerts count too.
+- **Outcome-based MITRE mapping** — map Suspicious IP alerts by result: failed logins to T1110, successful logins to T1078.
+- **AI triage accuracy** — measure the triage notes against the attacks `generate_logs.py` injects, which are known ground truth.
+- **Automated tests** — cover the detection engine, especially the sliding-window and haversine logic, so threshold changes in `config.yml` can be checked against known fixtures instead of relying on the manual testing above.
+- **Full filtering on the events timeline** — apply the severity/rule/status/date filters to the events timeline as well as the alerts table.
+- **Events pagination** — page through the events timeline instead of a fixed 50-row limit.
+- **Dashboard authentication** — add a login before deploying anywhere beyond a personal demo.
+- **Threat intel feed** — refresh the `known_bad_ips` list from a real threat-intel source instead of a static list.
