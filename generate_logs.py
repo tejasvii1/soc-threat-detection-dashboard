@@ -75,6 +75,10 @@ def generate_suspicious_ip_activity(start_time):
         event = "login_success" if status == "success" else "login_failure"
         log(ts, user, bad_ip, event, status)
 def main():
+    # start fresh each run; without this, calling main() twice in the same
+    # process (the Simulate Attack button) would rewrite the old lines too
+    LOG_LINES.clear()
+
     base_time = datetime.now() - timedelta(hours=2)
 
     generate_normal_traffic(base_time, count=150)

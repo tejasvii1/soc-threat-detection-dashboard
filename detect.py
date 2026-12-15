@@ -81,42 +81,53 @@ def detect_brute_force():
 
     for ip, attempts in by_ip.items():
         attempts.sort(key=lambda x: x[0])
-        left = 0
-        for right in range(len(attempts)):
-            while attempts[right][0] - attempts[left][0] > window:
-                left += 1
-            count = right - left + 1
-            if count > BRUTE_FORCE_THRESHOLD:
-                window_start = attempts[left][0]
-                window_end = attempts[right][0]
-                target_user = attempts[right][1]
-                if not _alert_exists("Brute Force", ip, window_end):
-                    technique_id, technique_name = MITRE_MAP["brute_force"]
-                    triggered_at_str = window_end.strftime(TS_FORMAT)
-                    details_str = (f"{count} failed logins from {ip} between "
-                                    f"{window_start.strftime(TS_FORMAT)} and {triggered_at_str}")
-                    insert_alert(
-                        rule_name="Brute Force",
-                        triggered_at=triggered_at_str,
-                        severity="HIGH",
-                        username=target_user,
-                        ip_address=ip,
-                        mitre_technique_id=technique_id,
-                        mitre_technique_name=technique_name,
-                        details=details_str,
-                    )
-                    send_discord_alert(
-                        rule_name="Brute Force",
-                        severity="HIGH",
-                        username=target_user,
-                        ip_address=ip,
-                        mitre_technique_id=technique_id,
-                        mitre_technique_name=technique_name,
-                        triggered_at=triggered_at_str,
-                        details=details_str,
-                    )
-                    alerts_created += 1
-                break  # one alert per cluster is enough
+
+        # Split this IP's failures into separate bursts: a gap longer than the
+        # window means a new attack, which gets its own alert.
+        bursts = [[attempts[0]]]
+        for prev, cur in zip(attempts, attempts[1:]):
+            if cur[0] - prev[0] > window:
+                bursts.append([cur])
+            else:
+                bursts[-1].append(cur)
+
+        for burst in bursts:
+            left = 0
+            for right in range(len(burst)):
+                while burst[right][0] - burst[left][0] > window:
+                    left += 1
+                count = right - left + 1
+                if count > BRUTE_FORCE_THRESHOLD:
+                    window_start = burst[left][0]
+                    window_end = burst[right][0]
+                    target_user = burst[right][1]
+                    if not _alert_exists("Brute Force", ip, window_end):
+                        technique_id, technique_name = MITRE_MAP["brute_force"]
+                        triggered_at_str = window_end.strftime(TS_FORMAT)
+                        details_str = (f"{count} failed logins from {ip} between "
+                                       f"{window_start.strftime(TS_FORMAT)} and {triggered_at_str}")
+                        insert_alert(
+                            rule_name="Brute Force",
+                            triggered_at=triggered_at_str,
+                            severity="HIGH",
+                            username=target_user,
+                            ip_address=ip,
+                            mitre_technique_id=technique_id,
+                            mitre_technique_name=technique_name,
+                            details=details_str,
+                        )
+                        send_discord_alert(
+                            rule_name="Brute Force",
+                            severity="HIGH",
+                            username=target_user,
+                            ip_address=ip,
+                            mitre_technique_id=technique_id,
+                            mitre_technique_name=technique_name,
+                            triggered_at=triggered_at_str,
+                            details=details_str,
+                        )
+                        alerts_created += 1
+                    break  # one alert per burst is enough
 
     return alerts_created
 

@@ -153,3 +153,7 @@ button:hover { background-color: #334155; }
     padding: 0.5rem 0.75rem;
     font-size: 0.85rem;
 }
+
+.triage-row[hidden] {
+    display: none;
+}

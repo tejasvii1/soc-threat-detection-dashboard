@@ -1,4 +1,5 @@
 import os
+import time
 import requests
 from dotenv import load_dotenv
 
@@ -36,10 +37,22 @@ def send_discord_alert(rule_name, severity, username, ip_address,
         "content": f"New **{severity}** alert — [View Dashboard]({DASHBOARD_URL})",
         "embeds": [embed],
     }
-    try:
-        response = requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5)
-        response.raise_for_status()
-        return True
-    except requests.RequestException as e:
-        print(f"Failed to send Discord notification: {e}")
-        return False
+    # Discord rate-limits webhooks (roughly 5 messages per couple of seconds).
+    # On a 429, wait as long as Discord asks and retry once.
+    for attempt in range(2):
+        try:
+            response = requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5)
+            if response.status_code == 429 and attempt == 0:
+                try:
+                    wait = float(response.json().get("retry_after", 1))
+                except ValueError:
+                    wait = 1.0
+                time.sleep(min(wait, 5))
+                continue
+            response.raise_for_status()
+            print(f"Discord: sent {rule_name} ({severity}) for {username or '-'} / {ip_address or '-'}")
+            return True
+        except requests.RequestException as e:
+            print(f"Failed to send Discord notification: {e}")
+            return False
+    return False

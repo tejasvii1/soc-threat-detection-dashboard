@@ -138,3 +138,14 @@ def get_triage_by_alert():
         entry["recommended_actions"] = json.loads(entry["recommended_actions"])
         triage[entry["alert_id"]] = entry
     return triage
+def clear_recent_data(since):
+    """Delete events, alerts, and triage notes at or after `since`
+    (a 'YYYY-MM-DD HH:MM:SS' string). Used to clear a previous simulated attack."""
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM alert_triage WHERE alert_id IN "
+            "(SELECT id FROM alerts WHERE triggered_at >= ?)",
+            (since,),
+        )
+        conn.execute("DELETE FROM alerts WHERE triggered_at >= ?", (since,))
+        conn.execute("DELETE FROM events WHERE timestamp >= ?", (since,))
