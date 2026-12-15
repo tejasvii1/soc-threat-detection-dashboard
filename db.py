@@ -1,8 +1,10 @@
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 
 DB_PATH = "data/soc.db"
+os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
 
 @contextmanager
